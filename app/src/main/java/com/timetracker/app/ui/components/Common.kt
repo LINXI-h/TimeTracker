@@ -1,0 +1,886 @@
+package com.timetracker.app.ui.components
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import com.timetracker.app.core.Mode
+import com.timetracker.app.core.Project
+import com.timetracker.app.ui.AppViewModel
+import com.timetracker.app.ui.theme.AppColors
+import com.timetracker.app.ui.theme.LocalAppColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+
+// ---------------- 玻璃态基础 ----------------
+
+/** 玻璃面板：柔和阴影 + 半透明渐变填充 + 高光描边 */
+fun Modifier.glass(
+    c: AppColors,
+    shape: Shape = RoundedCornerShape(22.dp),
+    strong: Boolean = false
+): Modifier {
+    val fill = if (strong) listOf(c.glassStrongTop, c.glassStrongBottom)
+    else listOf(c.glassTop, c.glassBottom)
+    val border = listOf(c.glassBorderTop, c.glassBorderBottom)
+    return this
+        .shadow(
+            elevation = if (c.dark) 12.dp else 18.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = c.shadow,
+            spotColor = c.shadow
+        )
+        .clip(shape)
+        .background(Brush.verticalGradient(fill), shape)
+        .border(BorderStroke(1.dp, Brush.verticalGradient(border)), shape)
+}
+
+/** 全屏玻璃态背景：渐变底色 + 柔和彩色光晕 */
+@Composable
+fun GlassBackground(modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    Canvas(modifier) {
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = c.bgGradient,
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
+            )
+        )
+        fun orb(cx: Float, cy: Float, r: Float, color: Color, alpha: Float) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(color.copy(alpha = alpha), color.copy(alpha = alpha * 0.45f), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = r
+                ),
+                radius = r,
+                center = Offset(cx, cy)
+            )
+        }
+        val w = size.width
+        val h = size.height
+        val m = size.minDimension
+        if (c.dark) {
+            orb(w * 0.05f, h * 0.08f, m * 0.62f, c.orb1, 0.42f)
+            orb(w * 1.02f, h * 0.22f, m * 0.58f, c.orb2, 0.38f)
+            orb(w * 0.92f, h * 0.90f, m * 0.68f, c.orb3, 0.26f)
+            orb(w * 0.00f, h * 0.86f, m * 0.52f, c.orb2, 0.22f)
+        } else {
+            orb(w * 0.05f, h * 0.08f, m * 0.62f, c.orb1, 0.55f)
+            orb(w * 1.02f, h * 0.22f, m * 0.58f, c.orb2, 0.50f)
+            orb(w * 0.92f, h * 0.90f, m * 0.68f, c.orb3, 0.48f)
+            orb(w * 0.00f, h * 0.86f, m * 0.52f, c.orb2, 0.32f)
+        }
+    }
+}
+
+/** 顶部日夜快捷切换按钮（显示当前模式，点按切到另一种） */
+@Composable
+fun ThemeToggleButton(dark: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    val shape = CircleShape
+    Box(
+        modifier
+            .size(42.dp)
+            .glass(c, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (dark) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
+            contentDescription = if (dark) "当前黑夜模式，点击切换到白天模式" else "当前白天模式，点击切换到黑夜模式",
+            tint = if (dark) c.accent else c.warning,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+// ---------------- 基础容器 ----------------
+
+@Composable
+fun appFieldColors(): TextFieldColors {
+    val c = LocalAppColors.current
+    return OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = c.accent,
+        unfocusedBorderColor = c.cardBorder,
+        focusedTextColor = c.text,
+        unfocusedTextColor = c.text,
+        focusedLabelColor = c.accent,
+        unfocusedLabelColor = c.textSecondary,
+        cursorColor = c.accent,
+        focusedContainerColor = c.glassTop,
+        unfocusedContainerColor = c.glassTop,
+        errorBorderColor = c.danger,
+        errorLabelColor = c.danger,
+        errorTextColor = c.text
+    )
+}
+
+@Composable
+fun AppCard(
+    modifier: Modifier = Modifier,
+    padding: Dp = 16.dp,
+    highlight: Color? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier
+            .glass(c, shape)
+            .then(
+                if (highlight != null) Modifier.border(1.5.dp, highlight, shape)
+                else Modifier
+            )
+            .padding(padding),
+        content = content
+    )
+}
+
+@Composable
+fun ColorDot(color: Long, size: Dp = 10.dp) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color(color))
+    )
+}
+
+@Composable
+fun TagChip(text: String, color: Color, background: Color = color.copy(alpha = 0.14f)) {
+    Text(
+        text,
+        color = color,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(background)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    )
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        color = LocalAppColors.current.text,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier
+    )
+}
+
+// ---------------- 按钮 ----------------
+
+@Composable
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(26.dp)
+    val fill = if (enabled) listOf(c.accent, c.accent2) else listOf(c.track, c.track)
+    Box(
+        modifier
+            .height(50.dp)
+            .shadow(
+                elevation = if (enabled) 6.dp else 0.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = if (enabled) c.accent.copy(alpha = 0.30f) else Color.Transparent,
+                spotColor = if (enabled) c.accent.copy(alpha = 0.30f) else Color.Transparent
+            )
+            .clip(shape)
+            .background(Brush.verticalGradient(fill), shape)
+            .border(
+                BorderStroke(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = if (enabled) 0.45f else 0.08f), Color.White.copy(alpha = 0.08f))
+                    )
+                ),
+                shape
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = if (enabled) c.onAccent else c.textSecondary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+fun GhostButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val c = LocalAppColors.current
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(50.dp),
+        shape = RoundedCornerShape(26.dp),
+        border = BorderStroke(1.dp, c.cardBorder),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = c.glassTop,
+            contentColor = c.text,
+            disabledContentColor = c.textSecondary
+        )
+    ) {
+        Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+fun DangerGhostButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val c = LocalAppColors.current
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(50.dp),
+        shape = RoundedCornerShape(26.dp),
+        border = BorderStroke(1.dp, c.danger.copy(alpha = 0.55f)),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = c.danger.copy(alpha = 0.10f),
+            contentColor = c.danger
+        )
+    ) {
+        Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+// ---------------- 项目选择 / 模式选择 ----------------
+
+@Composable
+fun ProjectSelector(
+    projects: List<Project>,
+    selectedId: Long?,
+    onSelect: (Long) -> Unit
+) {
+    val c = LocalAppColors.current
+    val selected = projects.firstOrNull { it.id == selectedId }
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .glass(c, RoundedCornerShape(18.dp))
+                .clickable(enabled = projects.isNotEmpty()) { expanded = true }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (selected != null) {
+                ColorDot(selected.color, 12.dp)
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text("项目", color = c.textSecondary, fontSize = 11.sp)
+                Text(
+                    selected?.name ?: if (projects.isEmpty()) "还没有项目，请先到「项目」页新建" else "请选择项目",
+                    color = if (selected != null) c.text else c.textSecondary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Icon(Icons.Outlined.KeyboardArrowDown, null, tint = c.textSecondary)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = c.menuBg,
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            projects.forEach { p ->
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ColorDot(p.color, 10.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(p.name, color = c.text, fontSize = 15.sp)
+                        }
+                    },
+                    onClick = {
+                        onSelect(p.id)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ModeSelector(mode: Mode, onSelect: (Mode) -> Unit, enabled: Boolean = true) {
+    val c = LocalAppColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .glass(c, RoundedCornerShape(18.dp))
+            .padding(4.dp)
+    ) {
+        Mode.entries.forEach { m ->
+            val sel = m == mode
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .then(
+                        if (sel) Modifier
+                            .background(c.accentSoft, RoundedCornerShape(14.dp))
+                            .border(1.dp, c.accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        else Modifier
+                    )
+                    .clickable(enabled = enabled) { onSelect(m) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    m.label,
+                    color = if (sel) c.accent else c.textSecondary,
+                    fontSize = 15.sp,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CountdownInputs(h: Int, m: Int, s: Int, onChange: (Int, Int, Int) -> Unit) {
+    val c = LocalAppColors.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(
+            Triple("时", h, 0..99) to { v: Int -> onChange(v, m, s) },
+            Triple("分", m, 0..599) to { v: Int -> onChange(h, v, s) },
+            Triple("秒", s, 0..59) to { v: Int -> onChange(h, m, v) }
+        ).forEach { (info, upd) ->
+            val (label, value, range) = info
+            OutlinedTextField(
+                value = value.toString(),
+                onValueChange = { txt ->
+                    val digits = txt.filter { it.isDigit() }.take(3)
+                    if (digits.isEmpty()) upd(0)
+                    else digits.toIntOrNull()?.let { upd(it.coerceIn(range.first, range.last)) }
+                },
+                label = { Text(label) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = c.accent,
+                    unfocusedBorderColor = c.cardBorder,
+                    focusedTextColor = c.text,
+                    unfocusedTextColor = c.text,
+                    focusedLabelColor = c.accent,
+                    unfocusedLabelColor = c.textSecondary,
+                    cursorColor = c.accent,
+                    focusedContainerColor = c.glassTop,
+                    unfocusedContainerColor = c.glassTop
+                )
+            )
+        }
+    }
+}
+
+// ---------------- 环形进度 ----------------
+
+@Composable
+fun TimerRing(
+    progress: Float,
+    size: Dp,
+    centerText: String,
+    subText: String,
+    accent: Color? = null
+) {
+    val c = LocalAppColors.current
+    val p = progress.coerceIn(0f, 1f)
+    val arcColor = accent ?: c.accent
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 14.dp.toPx()
+            val inset = stroke / 2f
+            val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
+            val cx = this.size.width / 2f
+            val cy = this.size.height / 2f
+            // 内部磨砂玻璃圆盘
+            val discR = (this.size.minDimension / 2f - stroke * 2.1f).coerceAtLeast(1f)
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = listOf(c.ringFillTop, c.ringFillBottom),
+                    startY = cy - discR,
+                    endY = cy + discR
+                ),
+                radius = discR,
+                center = Offset(cx, cy)
+            )
+            drawCircle(
+                color = c.glassBorderTop.copy(alpha = c.glassBorderTop.alpha * 0.55f),
+                radius = discR,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawArc(
+                color = c.track,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            if (p > 0f) {
+                // 柔和光晕 + 主进度弧
+                val glowStroke = stroke * 1.7f
+                val glowInset = glowStroke / 2f
+                drawArc(
+                    color = arcColor.copy(alpha = 0.24f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * p,
+                    useCenter = false,
+                    topLeft = Offset(glowInset, glowInset),
+                    size = Size(this.size.width - glowStroke, this.size.height - glowStroke),
+                    style = Stroke(width = glowStroke, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = arcColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * p,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                centerText,
+                color = c.text,
+                fontSize = if (centerText.length > 5) 38.sp else 46.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(subText, color = c.textSecondary, fontSize = 13.sp)
+        }
+    }
+}
+
+// ---------------- 悬浮导航 ----------------
+
+private data class NavItem(val icon: ImageVector, val label: String)
+
+@Composable
+fun FloatingNav(
+    tab: Int,
+    pendingCount: Int,
+    landscape: Boolean,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalAppColors.current
+    val items = listOf(
+        NavItem(Icons.Outlined.Timer, "计时"),
+        NavItem(Icons.Outlined.Folder, "项目"),
+        NavItem(Icons.Outlined.BarChart, "统计"),
+        NavItem(Icons.Outlined.Settings, "设置")
+    )
+    val shape = RoundedCornerShape(36.dp)
+    Box(modifier.glass(c, shape, strong = true)) {
+        if (landscape) {
+            Column(
+                Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                items.forEachIndexed { i, item ->
+                    NavButton(
+                        item = item, selected = tab == i, landscape = true,
+                        badge = if (i == 1) pendingCount else 0,
+                        onClick = { onSelect(i) },
+                        modifier = Modifier.size(56.dp)
+                    )
+                }
+            }
+        } else {
+            Row(
+                Modifier.height(66.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { i, item ->
+                    NavButton(
+                        item = item, selected = tab == i, landscape = false,
+                        badge = if (i == 1) pendingCount else 0,
+                        onClick = { onSelect(i) },
+                        modifier = Modifier.weight(1f).height(52.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavButton(
+    item: NavItem,
+    selected: Boolean,
+    landscape: Boolean,
+    badge: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalAppColors.current
+    val tint = if (selected) c.accent else c.textSecondary
+    val pill = RoundedCornerShape(26.dp)
+    Box(
+        modifier
+            .clip(pill)
+            .then(
+                if (selected) Modifier
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(c.accent.copy(alpha = 0.30f), c.accent2.copy(alpha = 0.20f))
+                        ),
+                        pill
+                    )
+                    .border(1.dp, c.accent.copy(alpha = 0.45f), pill)
+                else Modifier
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box {
+                Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(22.dp))
+                if (badge > 0) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 9.dp, y = (-7).dp)
+                            .defaultMinSize(minWidth = 15.dp, minHeight = 15.dp)
+                            .clip(CircleShape)
+                            .background(c.danger)
+                            .padding(horizontal = 3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (badge > 99) "99+" else badge.toString(),
+                            color = Color.White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                item.label,
+                color = tint,
+                fontSize = if (landscape) 10.sp else 11.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            )
+        }
+    }
+}
+
+// ---------------- 弹窗 ----------------
+
+@Composable
+private fun ModalDialogFrame(content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalAppColors.current
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        )
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(c.scrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                Modifier
+                    .padding(24.dp)
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth()
+                    .glass(c, RoundedCornerShape(28.dp), strong = true)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+fun ConfirmIntervalDialog(
+    projectName: String,
+    intervalMin: Int,
+    remainingSec: Int,
+    timeoutSec: Int,
+    onContinue: () -> Unit,
+    onStop: () -> Unit
+) {
+    val c = LocalAppColors.current
+    ModalDialogFrame {
+        Text("该确认了", color = c.accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "「$projectName」本段已计时 $intervalMin 分钟，是否继续计时？",
+            color = c.text,
+            fontSize = 16.sp,
+            textAlign = TextAlign.Center,
+            lineHeight = 24.sp
+        )
+        Spacer(Modifier.height(18.dp))
+        val frac = (remainingSec.toFloat() / timeoutSec.coerceAtLeast(1)).coerceIn(0f, 1f)
+        LinearProgressIndicator(
+            progress = { frac },
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+            color = if (frac < 0.3f) c.danger else c.accent,
+            trackColor = c.track,
+            drawStopIndicator = {}
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "剩余 $remainingSec 秒，超时将自动停止并记为未确认",
+            color = c.textSecondary,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(20.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PrimaryButton("继续计时", onContinue, Modifier.weight(1f))
+            DangerGhostButton("停止计时", onStop, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "继续：本段计入并开始下一段 · 停止：本段标为未确认",
+            color = c.textSecondary,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+fun CountdownStopDialog(
+    projectName: String,
+    elapsedText: String,
+    remainingSec: Int,
+    timeoutSec: Int,
+    onInclude: () -> Unit,
+    onExclude: () -> Unit
+) {
+    val c = LocalAppColors.current
+    ModalDialogFrame {
+        Text("倒计时已停止", color = c.accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "「$projectName」已计时 $elapsedText，是否计入统计？",
+            color = c.text,
+            fontSize = 16.sp,
+            textAlign = TextAlign.Center,
+            lineHeight = 24.sp
+        )
+        Spacer(Modifier.height(18.dp))
+        val frac = (remainingSec.toFloat() / timeoutSec.coerceAtLeast(1)).coerceIn(0f, 1f)
+        LinearProgressIndicator(
+            progress = { frac },
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+            color = if (frac < 0.3f) c.danger else c.accent,
+            trackColor = c.track,
+            drawStopIndicator = {}
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "剩余 $remainingSec 秒，超时未选择将按未确认保存",
+            color = c.textSecondary,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(20.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PrimaryButton("计入统计", onInclude, Modifier.weight(1f))
+            GhostButton("不计入", onExclude, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+fun CountdownDoneDialog(
+    projectName: String,
+    doneText: String,
+    onDismiss: () -> Unit
+) {
+    val c = LocalAppColors.current
+    ModalDialogFrame {
+        Text("倒计时完成", color = c.success, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "「$projectName」倒计时结束，已计入统计。",
+            color = c.text,
+            fontSize = 16.sp,
+            textAlign = TextAlign.Center,
+            lineHeight = 24.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        Text("本次计时 $doneText", color = c.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton("好的", onDismiss, Modifier.fillMaxWidth())
+    }
+}
+
+// ---------------- 响铃 ----------------
+
+@Composable
+fun RingPlayer(active: Boolean, volume: Int) {
+    LaunchedEffect(active, volume) {
+        if (!active) return@LaunchedEffect
+        val v = (20 + volume.coerceIn(0, 100) * 0.8f).toInt().coerceIn(1, 100)
+        val tg = try {
+            ToneGenerator(AudioManager.STREAM_ALARM, v)
+        } catch (_: Exception) {
+            return@LaunchedEffect
+        }
+        try {
+            while (isActive) {
+                try {
+                    tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 700)
+                } catch (_: Exception) {
+                }
+                delay(1400)
+            }
+        } finally {
+            try {
+                tg.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+}
+
+// ---------------- 顶部提示条 ----------------
+
+@Composable
+fun BannerHost(message: String?, onExpire: (String) -> Unit) {
+    if (message == null) return
+    val c = LocalAppColors.current
+    LaunchedEffect(message) {
+        delay(3500)
+        onExpire(message)
+    }
+    Box(Modifier.fillMaxSize().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
+        Surface(
+            color = c.bannerBg,
+            contentColor = Color.White,
+            shape = RoundedCornerShape(18.dp),
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, c.glassBorderTop.copy(alpha = 0.35f)),
+            modifier = Modifier.padding(horizontal = 24.dp)
+        ) {
+            Text(message, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 14.sp)
+        }
+    }
+}
+
+// ---------------- CSV 操作按钮 ----------------
+
+@Composable
+fun CsvActions(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importCsv(uri)
+    }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.exportCsv() else vm.toast("未授予存储权限，无法导出到下载目录")
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        PrimaryButton(
+            "导出 CSV",
+            onClick = {
+                val needLegacyPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                    ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                if (needLegacyPerm) permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                else vm.exportCsv()
+            },
+            modifier = Modifier.weight(1f)
+        )
+        GhostButton(
+            "导入 CSV",
+            onClick = { importLauncher.launch(arrayOf("*/*")) },
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
