@@ -16,6 +16,7 @@ import com.timetracker.app.core.Settings
 import com.timetracker.app.core.ThemeMode
 import com.timetracker.app.core.TimeRecord
 import com.timetracker.app.core.TimerEngine
+import com.timetracker.app.data.BackgroundStore
 import com.timetracker.app.data.CsvStore
 import com.timetracker.app.data.Repository
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val doneSec: Double = 0.0,
         val doneProjectName: String = "",
         val banner: String? = null,
-        val foreground: Boolean = true
+        val foreground: Boolean = true,
+        val customBg: Boolean = false,
+        val bgRev: Int = 0
     )
 
     private val repo = Repository(app)
@@ -78,7 +81,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             session = session,
             nowMs = now,
             selectedProjectId = projects.firstOrNull()?.id,
-            banner = banner
+            banner = banner,
+            customBg = BackgroundStore.hasCustom(app)
         )
         viewModelScope.launch {
             while (true) {
@@ -361,6 +365,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val mode = if (currentDark) ThemeMode.LIGHT else ThemeMode.DARK
         setThemeMode(mode)
         toast(if (currentDark) "已切换到白天模式" else "已切换到黑夜模式")
+    }
+
+    // ---------------- 自定义玻璃背景 ----------------
+
+    /** 从系统图片选择器选中图片后复制到应用私有目录，玻璃界面保持不变 */
+    fun setCustomBackground(uri: Uri) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    BackgroundStore.saveFromUri(getApplication(), uri)
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (ok) {
+                _ui.value = _ui.value.copy(customBg = true, bgRev = _ui.value.bgRev + 1)
+                toast("已更换背景图片")
+            } else {
+                toast("图片读取失败，请换一张图片重试")
+            }
+        }
+    }
+
+    /** 恢复内置的院子蓝花楹背景 */
+    fun resetBackground() {
+        viewModelScope.launch {
+            if (_ui.value.customBg) {
+                withContext(Dispatchers.IO) { BackgroundStore.clear(getApplication()) }
+                _ui.value = _ui.value.copy(customBg = false, bgRev = _ui.value.bgRev + 1)
+                toast("已恢复默认背景")
+            }
+        }
     }
 
     // ---------------- CSV 导入导出 ----------------

@@ -1,5 +1,7 @@
 package com.timetracker.app.ui.pages
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +54,9 @@ fun SettingsPage(
     val c = LocalAppColors.current
     val ctx = LocalContext.current
     var editing by remember { mutableStateOf<SettingEdit?>(null) }
+    val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.setCustomBackground(uri)
+    }
 
     Column(
         Modifier
@@ -60,7 +65,7 @@ fun SettingsPage(
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("设置", color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            PageTitle("设置")
             Spacer(Modifier.weight(1f))
             ThemeToggleButton(dark = dark, onClick = onToggleTheme)
         }
@@ -151,6 +156,39 @@ fun SettingsPage(
                 color = c.textSecondary,
                 fontSize = 12.sp
             )
+
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = c.cardBorder)
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("玻璃背景图", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (st.customBg) "当前使用你选择的照片，仅保存在本机；所有面板与按钮保持玻璃质感"
+                        else "默认是院子蓝花楹；也可以选一张自己的照片，玻璃界面自动适配",
+                        color = c.textSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                TagChip(if (st.customBg) "自定义" else "默认", c.accent)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PrimaryButton(
+                    "选择背景图",
+                    onClick = { bgPicker.launch(arrayOf("image/*")) },
+                    modifier = Modifier.weight(1f)
+                )
+                GhostButton(
+                    "恢复默认",
+                    onClick = vm::resetBackground,
+                    modifier = Modifier.weight(1f),
+                    enabled = st.customBg
+                )
+            }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -171,13 +209,16 @@ fun SettingsPage(
         }
 
         Spacer(Modifier.height(18.dp))
-        Text(
-            "时间追踪 v1.1.1 · 只有确认过的时间才计入统计",
-            color = c.textSecondary,
-            fontSize = 12.sp,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center
-        )
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(
+                "时间追踪 v1.2.0 · 只有确认过的时间才计入统计",
+                color = c.textSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .glassInset(c, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+        }
         Spacer(Modifier.height(10.dp))
     }
 
@@ -220,12 +261,11 @@ private fun SettingRow(title: String, desc: String, value: String, onClick: () -
 @Composable
 private fun ThemeModeSelector(mode: ThemeMode, onSelect: (ThemeMode) -> Unit) {
     val c = LocalAppColors.current
+    val inner = RoundedCornerShape(14.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(c.track)
-            .border(1.dp, c.cardBorder, RoundedCornerShape(18.dp))
+            .glassInset(c, RoundedCornerShape(18.dp))
             .padding(4.dp)
     ) {
         ThemeMode.entries.forEach { m ->
@@ -234,11 +274,25 @@ private fun ThemeModeSelector(mode: ThemeMode, onSelect: (ThemeMode) -> Unit) {
                 Modifier
                     .weight(1f)
                     .height(40.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(inner)
                     .then(
                         if (sel) Modifier
-                            .background(Brush.verticalGradient(listOf(c.accent, c.accent2)), RoundedCornerShape(14.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        if (c.dark) Color(0xFF2E7FE6).copy(alpha = 0.80f) else Color(0xFF1565D8).copy(alpha = 0.92f),
+                                        if (c.dark) Color(0xFF3B4FC4).copy(alpha = 0.60f) else Color(0xFF0F4FBF).copy(alpha = 0.84f)
+                                    )
+                                ),
+                                inner
+                            )
+                            .border(
+                                1.dp,
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.28f))
+                                ),
+                                inner
+                            )
                         else Modifier
                     )
                     .clickable { onSelect(m) },

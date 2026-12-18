@@ -50,12 +50,17 @@ fun StatsPage(
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("总统计", color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            PageTitle("总统计")
             Spacer(Modifier.weight(1f))
             ThemeToggleButton(dark = dark, onClick = onToggleTheme)
         }
-        Spacer(Modifier.height(4.dp))
-        Text("只统计已确认的时长；未确认记录单独展示、不混入", color = c.textSecondary, fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "只统计已确认的时长；未确认记录单独展示、不混入",
+            color = c.textSecondary,
+            fontSize = 12.sp,
+            modifier = Modifier.glassInset(c, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 6.dp)
+        )
         Spacer(Modifier.height(14.dp))
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -90,16 +95,7 @@ fun StatsPage(
                     )
                 }
                 if (summary.unconfirmedCount > 0) {
-                    Text(
-                        "去确认",
-                        color = c.accent,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { vm.selectTab(1) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    GlassChipButton("去确认", { vm.selectTab(1) }, color = c.accent)
                 }
             }
         }

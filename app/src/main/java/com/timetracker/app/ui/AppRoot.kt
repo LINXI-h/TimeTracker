@@ -93,7 +93,7 @@ fun AppRoot(vm: AppViewModel) {
             )
         ) {
             Box(Modifier.fillMaxSize().background(colors.bg)) {
-                GlassBackground(Modifier.fillMaxSize())
+                GlassBackground(Modifier.fillMaxSize(), customBg = st.customBg, bgRev = st.bgRev)
                 BoxWithConstraints(
                     Modifier
                         .fillMaxSize()

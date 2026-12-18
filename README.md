@@ -2,7 +2,7 @@
 
 一款**完全离线**的 Android 时间记录应用，使用 Kotlin + Jetpack Compose 原生开发。支持「正计时」与「倒计时」两种模式，按项目统计今日 / 本周 / 本月 / 累计时长，并通过 CSV 与 Windows 端「时间追踪」交换数据。
 
-> 当前版本：v1.1.4（versionCode 6）
+> 当前版本：v1.2.0（versionCode 7）
 
 ## 功能
 
@@ -11,10 +11,11 @@
 - **项目**：新增 / 编辑 / 删除项目，支持备注与预设颜色；删除时可选择保留或一并删除历史记录。
 - **待确认区**：所有「未确认」记录以**红色高亮**集中展示在项目页（红色边框、红字、红色「未确认」标签），可逐条或批量「计入统计 / 丢弃」，确认后才计入统计。
 - **统计**：总统计（今日 / 本周 / 本月 / 累计）与按项目占比；只统计已确认的记录，未确认记录单独展示、不混入。
-- **外观**：玻璃态视觉，支持白天 / 黑夜 / 跟随系统（默认跟随系统，自动与小米澎湃OS / MIUI 等系统深色模式保持同步），各页右上角提供日 / 月快捷切换按钮。
+- **外观**：全玻璃态视觉 + 实景照片背景（默认内置一张仰拍院子蓝花楹照片，铺满裁切并叠加柔和遮罩与细颗粒抖动噪点消除色阶）；支持白天 / 黑夜 / 跟随系统（默认跟随系统，自动与小米澎湃OS / MIUI 等系统深色模式保持同步），各页右上角提供日 / 月快捷切换按钮。
+- **自定义玻璃背景**：在「设置 → 外观 → 玻璃背景图」点击「选择背景图」，通过系统文件选择器选一张自己的照片即可更换整个应用的背景，所有卡片、按钮、计时盘、导航仍保持玻璃质感；点击「恢复默认」随时回到内置的蓝花楹背景。
 - **屏幕适配**：竖屏底部悬浮胶囊导航，横屏自动切换为左侧悬浮竖条导航；适配任意分辨率（已在 1200 × 2608 分辨率上验证）。
 - **数据迁移**：CSV 手动导出到系统「下载」目录，手动选择 CSV 文件导入；导入按格式合并去重，不覆盖现有数据。
-- **深色 / 浅色玻璃主题**：`ThemeMode` 三档（跟随系统 / 白天 / 黑夜），配色集中在 `ui/theme/Theme.kt`。
+- **深色 / 浅色玻璃主题**：`ThemeMode` 三档（跟随系统 / 白天 / 黑夜），配色集中在 `ui/theme/Theme.kt`；深色「夜空磨砂」与浅色「清晨磨砂」两套玻璃配色均取自照片里的深色屋檐、晴空蓝与青绿叶片。
 
 ## 使用方法
 
@@ -25,7 +26,7 @@
 5. 正计时满确认间隔会响铃并弹出确认弹窗；务必在「弹窗确认时限」（默认 60 秒）内作答，否则本段会按未确认处理。
 6. 到「项目」页的「待确认」区域对未确认记录做二次确认（计入统计 / 丢弃）。
 7. 到「统计」页查看已确认时长的汇总与占比。
-8. 到「设置」页调整确认间隔、弹窗确认时限、响铃开关与音量、外观主题，并执行 CSV 导出 / 导入。
+8. 到「设置」页调整确认间隔、弹窗确认时限、响铃开关与音量、外观主题，更换或恢复玻璃背景图，并执行 CSV 导出 / 导入。
 
 ## 规则说明
 
@@ -67,6 +68,7 @@
 
 - **完全离线**：`AndroidManifest.xml` 未声明 `INTERNET` 权限，应用内没有任何网络请求、外部链接、统计 SDK 或第三方追踪组件。
 - **本地数据**：所有项目、计时记录、设置与会话快照仅保存在应用私有目录的 SQLite 数据库 `databases/timetracker.db`（三张表：`projects`、`records`、`settings`），卸载应用即随之删除。
+- **自定义背景图**：用户通过系统文件选择器选中的图片只在本地读取一次，经降采样、EXIF 方向摆正并压缩后保存到应用私有目录 `files/custom_background.jpg`（不写入系统相册、不上传、不联网）；点击「恢复默认」即删除该文件。应用本身不申请读取相册 / 存储权限，选图由系统文件选择器授权单张读取。
 - **导出文件**：仅当用户主动点击导出时，才会将全部计时记录写入系统「下载」目录的 CSV 文件；导入时仅读取用户通过系统文件选择器选中的 CSV 文件。
 - **权限**：仅 Android 9 及以下为写入「下载」目录声明了 `WRITE_EXTERNAL_STORAGE`（`maxSdkVersion=28`）；Android 10 及以上通过 MediaStore 写入，无需存储权限。不申请定位、通讯录、相机、麦克风、悬浮窗等任何其他权限。
 - **无账号、无广告、无埋点**：应用不收集、不上传任何个人信息或使用数据。
@@ -74,8 +76,9 @@
 
 ## 自定义方式
 
-- **主题配色 / 玻璃质感**：修改 `app/src/main/java/com/timetracker/app/ui/theme/Theme.kt` 中的 `DarkAppColors` / `LightAppColors`（背景渐变、光晕、玻璃填充与描边、强调色、危险色等）。
-- **玻璃背景**：`ui/components/Common.kt` 中的 `Modifier.glass()` 与 `GlassBackground()`。
+- **主题配色 / 玻璃质感**：修改 `app/src/main/java/com/timetracker/app/ui/theme/Theme.kt` 中的 `DarkAppColors` / `LightAppColors`（背景遮罩、玻璃填充与描边、玻璃高光、强调色、危险色等）。
+- **背景照片与玻璃面板**：`ui/components/Common.kt` 中的 `Modifier.glass()`、`Modifier.glassInset()` 与 `GlassBackground()`；内置默认背景图在 `app/src/main/res/drawable-nodpi/bg_framed_tree.webp`，替换它即可更换默认背景。
+- **自定义背景存储**：`data/BackgroundStore.kt`（读取、降采样、EXIF 摆正、压缩保存到 `files/custom_background.jpg` 及清除）；入口在 `ui/pages/SettingsPage.kt` 的「玻璃背景图」区域。
 - **底部 / 侧边悬浮导航**：`ui/components/Common.kt` 中的 `FloatingNav`。
 - **应用名称**：`app/src/main/res/values/strings.xml` 的 `app_name`。
 - **应用图标**：`app/src/main/res/drawable/ic_launcher_*.xml` 与 `mipmap-anydpi-v26/ic_launcher*.xml`。
@@ -105,14 +108,16 @@ TimeTracker/
 │       │   │   ├── data/
 │       │   │   │   ├── TimeTrackerDb.kt     # SQLiteOpenHelper
 │       │   │   │   ├── Repository.kt        # 项目、记录、设置、会话快照读写
-│       │   │   │   └── CsvStore.kt          # 导出到「下载」目录 / 读取所选 CSV
+│       │   │   │   ├── CsvStore.kt          # 导出到「下载」目录 / 读取所选 CSV
+│       │   │   │   └── BackgroundStore.kt   # 自定义背景图本地读取、压缩、保存与清除
 │       │   │   └── ui/
 │       │   │       ├── AppRoot.kt           # 根界面、弹窗与响铃调度
 │       │   │       ├── AppViewModel.kt      # 状态、持久化、前后台切换处理
 │       │   │       ├── theme/Theme.kt       # 深浅玻璃主题配色
 │       │   │       ├── components/Common.kt # 玻璃组件、导航、弹窗、进度环等
 │       │   │       └── pages/               # 计时 / 项目 / 统计 / 设置 四个页面
-│       │   └── res/                         # 图标、主题与字符串资源
+│       │   └── res/                         # 图标、主题、字符串与默认背景图
+│       │       └── drawable-nodpi/bg_framed_tree.webp  # 默认背景：院子蓝花楹
 │       └── test/java/com/timetracker/app/core/
 │           ├── TimerEngineTest.kt           # 状态机单元测试
 │           ├── StatsTest.kt                 # 统计单元测试

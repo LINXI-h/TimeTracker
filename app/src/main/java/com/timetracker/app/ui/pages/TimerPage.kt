@@ -46,7 +46,7 @@ fun TimerPage(
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("计时", color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            PageTitle("计时")
             Spacer(Modifier.weight(1f))
             ThemeToggleButton(dark = dark, onClick = onToggleTheme)
             Spacer(Modifier.width(8.dp))
@@ -72,10 +72,10 @@ private fun StatusChip(state: SessionState?) {
         SessionState.PAUSED -> { text = "已暂停"; c.warning }
         SessionState.WAITING_CONFIRM, SessionState.WAITING_STOP -> { text = "等待确认"; c.accent }
     }
+    val chipShape = RoundedCornerShape(20.dp)
     Row(
         Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(color.copy(alpha = 0.14f))
+            .glass(c, chipShape)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -88,12 +88,12 @@ private fun StatusChip(state: SessionState?) {
 @Composable
 private fun PendingBanner(count: Int, onGo: () -> Unit) {
     val c = LocalAppColors.current
+    val shape = RoundedCornerShape(18.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(c.danger.copy(alpha = 0.14f))
-            .border(1.dp, c.danger.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .glass(c, shape)
+            .border(1.dp, c.danger.copy(alpha = 0.55f), shape)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -104,16 +104,7 @@ private fun PendingBanner(count: Int, onGo: () -> Unit) {
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f)
         )
-        Text(
-            "去确认",
-            color = c.accent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onGo)
-                .padding(horizontal = 10.dp, vertical = 4.dp)
-        )
+        GlassChipButton("去确认", onGo, color = c.accent)
     }
 }
 

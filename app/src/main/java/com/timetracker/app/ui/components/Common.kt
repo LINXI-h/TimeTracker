@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -50,21 +51,29 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.timetracker.app.R
 import com.timetracker.app.core.Mode
 import com.timetracker.app.core.Project
+import com.timetracker.app.data.BackgroundStore
 import com.timetracker.app.ui.AppViewModel
 import com.timetracker.app.ui.theme.AppColors
 import com.timetracker.app.ui.theme.LocalAppColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 // ---------------- 玻璃态基础 ----------------
 
@@ -90,7 +99,7 @@ private val grainBrush: ShaderBrush by lazy {
     ShaderBrush(ImageShader(grainImage, TileMode.Repeated, TileMode.Repeated))
 }
 
-/** 玻璃面板：柔和阴影 + 半透明渐变填充 + 颗粒抖动 + 高光描边 */
+/** 玻璃面板：柔和阴影 + 半透明渐变填充 + 顶部高光 + 颗粒抖动 + 高光描边 */
 fun Modifier.glass(
     c: AppColors,
     shape: Shape = RoundedCornerShape(22.dp),
@@ -101,7 +110,7 @@ fun Modifier.glass(
     val border = listOf(c.glassBorderTop, c.glassBorderBottom)
     return this
         .shadow(
-            elevation = if (c.dark) 12.dp else 18.dp,
+            elevation = if (c.dark) 10.dp else 8.dp,
             shape = shape,
             clip = false,
             ambientColor = c.shadow,
@@ -110,60 +119,91 @@ fun Modifier.glass(
         .clip(shape)
         .background(Brush.verticalGradient(fill), shape)
         .drawWithCache {
+            val sheenEnd = size.height * 0.52f
             onDrawBehind {
-                // 抖动噪点覆盖在玻璃填充之上、文字内容之下，打散大面积玻璃渐变的色带
-                drawRect(brush = grainBrush, alpha = if (c.dark) 0.030f else 0.028f)
+                // 顶部柔光：模拟玻璃表面的斜向反光
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (c.dark) 0.11f else 0.24f),
+                        0.55f to Color.Transparent,
+                        1f to Color.Transparent,
+                        startY = 0f,
+                        endY = sheenEnd
+                    )
+                )
+                // 抖动噪点覆盖在玻璃填充之上、文字内容之下，打散渐变色带并强化磨砂感
+                drawRect(brush = grainBrush, alpha = if (c.dark) 0.026f else 0.020f)
             }
         }
-        .border(BorderStroke(1.dp, Brush.verticalGradient(border)), shape)
+        .border(BorderStroke(1.2.dp, Brush.verticalGradient(border)), shape)
 }
 
-/** 全屏玻璃态背景：多段柔和渐变底色 + 平滑光晕 + 抖动噪点 */
+/** 玻璃内嵌小块：卡片内的小统计、标签、胶囊按钮等，比主卡片更轻的一层半透明玻璃 */
+fun Modifier.glassInset(
+    c: AppColors,
+    shape: Shape = RoundedCornerShape(12.dp),
+    tint: Color? = null
+): Modifier {
+    val top = tint?.copy(alpha = if (c.dark) 0.22f else 0.16f)
+        ?: Color.White.copy(alpha = if (c.dark) 0.10f else 0.42f)
+    val bottom = tint?.copy(alpha = if (c.dark) 0.10f else 0.07f)
+        ?: Color.White.copy(alpha = if (c.dark) 0.04f else 0.18f)
+    val borderTop = tint?.copy(alpha = if (c.dark) 0.58f else 0.50f)
+        ?: Color.White.copy(alpha = if (c.dark) 0.32f else 0.85f)
+    val borderBottom = tint?.copy(alpha = 0.18f)
+        ?: Color.White.copy(alpha = if (c.dark) 0.10f else 0.35f)
+    return this
+        .clip(shape)
+        .background(Brush.verticalGradient(listOf(top, bottom)), shape)
+        .drawWithCache {
+            onDrawBehind {
+                drawRect(brush = grainBrush, alpha = if (c.dark) 0.022f else 0.016f)
+            }
+        }
+        .border(BorderStroke(0.9.dp, Brush.verticalGradient(listOf(borderTop, borderBottom))), shape)
+}
+
+/** 全屏背景：用户照片（或内置院子蓝花楹）铺满裁切 + 顶部/底部柔和压暗 + 轻微颗粒 */
 @Composable
-fun GlassBackground(modifier: Modifier = Modifier) {
+fun GlassBackground(
+    modifier: Modifier = Modifier,
+    customBg: Boolean = false,
+    bgRev: Int = 0
+) {
     val c = LocalAppColors.current
+    val ctx = LocalContext.current.applicationContext
+    val defaultImg = ImageBitmap.imageResource(R.drawable.bg_framed_tree)
+    var customImg by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(customBg, bgRev) {
+        customImg = if (customBg) {
+            withContext(Dispatchers.IO) { BackgroundStore.loadCustomBitmap(ctx)?.asImageBitmap() }
+        } else null
+    }
+    val img = if (customBg && customImg != null) customImg!! else defaultImg
     Canvas(modifier) {
+        val iw = img.width.toFloat()
+        val ih = img.height.toFloat()
+        val scale = maxOf(size.width / iw, size.height / ih)
+        val dw = (iw * scale).roundToInt().coerceAtLeast(1)
+        val dh = (ih * scale).roundToInt().coerceAtLeast(1)
+        drawImage(
+            image = img,
+            dstOffset = IntOffset(
+                ((size.width - dw) / 2f).roundToInt(),
+                ((size.height - dh) / 2f).roundToInt()
+            ),
+            dstSize = IntSize(dw, dh),
+            filterQuality = FilterQuality.High
+        )
+        // 照片上的柔和遮罩：保证白色/深色玻璃以及文字在不同明暗区域都清晰
         drawRect(
-            brush = Brush.linearGradient(
+            brush = Brush.verticalGradient(
                 colors = c.bgGradient,
-                start = Offset.Zero,
-                end = Offset(size.width, size.height)
+                startY = 0f,
+                endY = size.height
             )
         )
-        // 光晕：用 13 个色标拟合影高斯衰减，边缘斜率平滑趋零，避免 3 色标径向渐变的明显环带
-        fun orb(cx: Float, cy: Float, r: Float, color: Color, alpha: Float) {
-            val stops = 12
-            val colors = List(stops + 1) { i ->
-                val t = i / stops.toFloat()
-                val f = 1f - t
-                color.copy(alpha = (alpha * f * f * (0.55f + 0.45f * f)).coerceIn(0f, 1f))
-            }
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = colors,
-                    center = Offset(cx, cy),
-                    radius = r
-                ),
-                radius = r,
-                center = Offset(cx, cy)
-            )
-        }
-        val w = size.width
-        val h = size.height
-        val m = size.minDimension
-        if (c.dark) {
-            orb(w * 0.05f, h * 0.08f, m * 0.62f, c.orb1, 0.42f)
-            orb(w * 1.02f, h * 0.22f, m * 0.58f, c.orb2, 0.38f)
-            orb(w * 0.92f, h * 0.90f, m * 0.68f, c.orb3, 0.26f)
-            orb(w * 0.00f, h * 0.86f, m * 0.52f, c.orb2, 0.22f)
-        } else {
-            orb(w * 0.05f, h * 0.08f, m * 0.62f, c.orb1, 0.55f)
-            orb(w * 1.02f, h * 0.22f, m * 0.58f, c.orb2, 0.50f)
-            orb(w * 0.92f, h * 0.90f, m * 0.68f, c.orb3, 0.48f)
-            orb(w * 0.00f, h * 0.86f, m * 0.52f, c.orb2, 0.32f)
-        }
-        // 全屏细颗粒抖动，打散背景线性渐变 + 光晕叠加后肉眼可见的色阶条带
-        drawRect(brush = grainBrush, alpha = if (c.dark) 0.034f else 0.028f)
+        drawRect(brush = grainBrush, alpha = if (c.dark) 0.016f else 0.010f)
     }
 }
 
@@ -195,7 +235,7 @@ fun appFieldColors(): TextFieldColors {
     val c = LocalAppColors.current
     return OutlinedTextFieldDefaults.colors(
         focusedBorderColor = c.accent,
-        unfocusedBorderColor = c.cardBorder,
+        unfocusedBorderColor = c.glassBorderTop.copy(alpha = 0.55f),
         focusedTextColor = c.text,
         unfocusedTextColor = c.text,
         focusedLabelColor = c.accent,
@@ -241,31 +281,134 @@ fun ColorDot(color: Long, size: Dp = 10.dp) {
 }
 
 @Composable
-fun TagChip(text: String, color: Color, background: Color = color.copy(alpha = 0.14f)) {
+fun TagChip(text: String, color: Color, background: Color = color.copy(alpha = 0.16f)) {
+    val shape = RoundedCornerShape(8.dp)
     Text(
         text,
         color = color,
         fontSize = 11.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(background)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(background, background.copy(alpha = background.alpha * 0.55f))
+                ),
+                shape
+            )
+            .border(0.8.dp, color.copy(alpha = 0.34f), shape)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
 
+/** 页面标题：独立的小玻璃牌，保证标题压在任何背景照片上都清晰 */
+@Composable
+fun PageTitle(text: String, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
+    Box(
+        modifier
+            .glass(c, RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** 小号胶囊玻璃按钮（如「去确认」） */
+@Composable
+fun GlassChipButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color? = null,
+    enabled: Boolean = true
+) {
+    val c = LocalAppColors.current
+    val col = if (enabled) (color ?: c.accent) else c.textSecondary
+    Box(
+        modifier
+            .glassInset(c, RoundedCornerShape(12.dp), tint = if (enabled) col else null)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = col, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
     Text(
         text,
-        color = LocalAppColors.current.text,
-        fontSize = 16.sp,
+        color = c.text,
+        fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = modifier
+            .glassInset(c, RoundedCornerShape(12.dp), tint = c.accent)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }
 
 // ---------------- 按钮 ----------------
+
+/** 玻璃胶囊按钮底座：半透明渐变 + 顶部反光 + 颗粒 + 高光描边 */
+@Composable
+private fun GlassButtonBase(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    top: Color,
+    bottom: Color,
+    borderTop: Color,
+    borderBottom: Color,
+    textColor: Color
+) {
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        modifier
+            .height(50.dp)
+            .shadow(
+                elevation = if (enabled) 5.dp else 0.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = c.shadow,
+                spotColor = c.shadow
+            )
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(top, bottom)), shape)
+            .drawWithCache {
+                val sheenEnd = size.height * 0.58f
+                onDrawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = if (c.dark) 0.18f else 0.30f),
+                            0.55f to Color.Transparent,
+                            1f to Color.Transparent,
+                            startY = 0f,
+                            endY = sheenEnd
+                        )
+                    )
+                    drawRect(brush = grainBrush, alpha = if (c.dark) 0.024f else 0.018f)
+                }
+            }
+            .border(1.dp, Brush.verticalGradient(listOf(borderTop, borderBottom)), shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = textColor,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
 
 @Composable
 fun PrimaryButton(
@@ -275,40 +418,20 @@ fun PrimaryButton(
     enabled: Boolean = true
 ) {
     val c = LocalAppColors.current
-    val shape = RoundedCornerShape(26.dp)
-    val fill = if (enabled) listOf(c.accent, c.accent2) else listOf(c.track, c.track)
-    Box(
-        modifier
-            .height(50.dp)
-            .shadow(
-                elevation = if (enabled) 6.dp else 0.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = if (enabled) c.accent.copy(alpha = 0.30f) else Color.Transparent,
-                spotColor = if (enabled) c.accent.copy(alpha = 0.30f) else Color.Transparent
-            )
-            .clip(shape)
-            .background(Brush.verticalGradient(fill), shape)
-            .border(
-                BorderStroke(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = if (enabled) 0.45f else 0.08f), Color.White.copy(alpha = 0.08f))
-                    )
-                ),
-                shape
-            )
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text,
-            color = if (enabled) c.onAccent else c.textSecondary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
+    // 主按钮也是半透明玻璃：用较深的晴空蓝托住白字，同时还能透出一点背景照片
+    val top = if (c.dark) Color(0xFF2E7FE6).copy(alpha = 0.80f) else Color(0xFF1565D8).copy(alpha = 0.92f)
+    val bottom = if (c.dark) Color(0xFF3B4FC4).copy(alpha = 0.60f) else Color(0xFF0F4FBF).copy(alpha = 0.84f)
+    GlassButtonBase(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        top = if (enabled) top else c.glassTop.copy(alpha = 0.50f),
+        bottom = if (enabled) bottom else c.glassBottom.copy(alpha = 0.40f),
+        borderTop = Color.White.copy(alpha = if (enabled) 0.80f else 0.22f),
+        borderBottom = Color.White.copy(alpha = if (enabled) 0.28f else 0.08f),
+        textColor = if (enabled) c.onAccent else c.textSecondary
+    )
 }
 
 @Composable
@@ -319,21 +442,17 @@ fun GhostButton(
     enabled: Boolean = true
 ) {
     val c = LocalAppColors.current
-    OutlinedButton(
+    GlassButtonBase(
+        text = text,
         onClick = onClick,
+        modifier = modifier,
         enabled = enabled,
-        modifier = modifier.height(50.dp),
-        shape = RoundedCornerShape(26.dp),
-        border = BorderStroke(1.dp, c.cardBorder),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = c.glassTop,
-            contentColor = c.text,
-            disabledContentColor = c.textSecondary
-        )
-    ) {
-        Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-    }
+        top = if (enabled) c.glassTop else c.glassTop.copy(alpha = c.glassTop.alpha * 0.45f),
+        bottom = if (enabled) c.glassBottom else c.glassBottom.copy(alpha = c.glassBottom.alpha * 0.45f),
+        borderTop = c.glassBorderTop.copy(alpha = if (enabled) 1f else 0.45f),
+        borderBottom = c.glassBorderBottom.copy(alpha = if (enabled) 1f else 0.45f),
+        textColor = if (enabled) c.text else c.textSecondary
+    )
 }
 
 @Composable
@@ -344,20 +463,17 @@ fun DangerGhostButton(
     enabled: Boolean = true
 ) {
     val c = LocalAppColors.current
-    OutlinedButton(
+    GlassButtonBase(
+        text = text,
         onClick = onClick,
+        modifier = modifier,
         enabled = enabled,
-        modifier = modifier.height(50.dp),
-        shape = RoundedCornerShape(26.dp),
-        border = BorderStroke(1.dp, c.danger.copy(alpha = 0.55f)),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = c.danger.copy(alpha = 0.10f),
-            contentColor = c.danger
-        )
-    ) {
-        Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-    }
+        top = c.danger.copy(alpha = if (c.dark) 0.34f else 0.26f),
+        bottom = c.danger.copy(alpha = if (c.dark) 0.16f else 0.10f),
+        borderTop = c.danger.copy(alpha = 0.78f),
+        borderBottom = Color.White.copy(alpha = 0.22f),
+        textColor = if (enabled) c.danger else c.textSecondary
+    )
 }
 
 // ---------------- 项目选择 / 模式选择 ----------------
@@ -431,15 +547,30 @@ fun ModeSelector(mode: Mode, onSelect: (Mode) -> Unit, enabled: Boolean = true) 
     ) {
         Mode.entries.forEach { m ->
             val sel = m == mode
+            val shape = RoundedCornerShape(14.dp)
             Box(
                 Modifier
                     .weight(1f)
                     .height(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(shape)
                     .then(
                         if (sel) Modifier
-                            .background(c.accentSoft, RoundedCornerShape(14.dp))
-                            .border(1.dp, c.accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        c.accent.copy(alpha = if (c.dark) 0.34f else 0.22f),
+                                        c.accent2.copy(alpha = if (c.dark) 0.18f else 0.12f)
+                                    )
+                                ),
+                                shape
+                            )
+                            .border(
+                                1.dp,
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = if (c.dark) 0.55f else 0.90f), c.accent.copy(alpha = 0.45f))
+                                ),
+                                shape
+                            )
                         else Modifier
                     )
                     .clickable(enabled = enabled) { onSelect(m) },
@@ -479,7 +610,7 @@ fun CountdownInputs(h: Int, m: Int, s: Int, onChange: (Int, Int, Int) -> Unit) {
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = c.accent,
-                    unfocusedBorderColor = c.cardBorder,
+                    unfocusedBorderColor = c.glassBorderTop.copy(alpha = 0.55f),
                     focusedTextColor = c.text,
                     unfocusedTextColor = c.text,
                     focusedLabelColor = c.accent,
@@ -513,7 +644,7 @@ fun TimerRing(
             val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
-            // 内部磨砂玻璃圆盘
+            // 内部磨砂玻璃圆盘：渐变底 + 顶部柔光 + 轻颗粒 + 高光玻璃圈
             val discR = (this.size.minDimension / 2f - stroke * 2.1f).coerceAtLeast(1f)
             drawCircle(
                 brush = Brush.verticalGradient(
@@ -525,10 +656,34 @@ fun TimerRing(
                 center = Offset(cx, cy)
             )
             drawCircle(
-                color = c.glassBorderTop.copy(alpha = c.glassBorderTop.alpha * 0.55f),
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = if (c.dark) 0.16f else 0.30f), Color.Transparent),
+                    center = Offset(cx, cy - discR * 0.30f),
+                    radius = discR * 1.15f
+                ),
+                radius = discR,
+                center = Offset(cx, cy)
+            )
+            drawCircle(
+                brush = grainBrush,
+                alpha = if (c.dark) 0.026f else 0.018f,
+                radius = discR,
+                center = Offset(cx, cy)
+            )
+            drawCircle(
+                brush = Brush.sweepGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (c.dark) 0.72f else 0.95f),
+                        Color.White.copy(alpha = 0.10f),
+                        Color.White.copy(alpha = if (c.dark) 0.28f else 0.35f),
+                        Color.White.copy(alpha = 0.06f),
+                        Color.White.copy(alpha = if (c.dark) 0.72f else 0.95f)
+                    ),
+                    center = Offset(cx, cy)
+                ),
                 radius = discR,
                 center = Offset(cx, cy),
-                style = Stroke(width = 1.dp.toPx())
+                style = Stroke(width = 1.4.dp.toPx())
             )
             drawArc(
                 color = c.track,
@@ -640,8 +795,8 @@ private fun NavButton(
     modifier: Modifier = Modifier
 ) {
     val c = LocalAppColors.current
-    val tint = if (selected) c.accent else c.textSecondary
-    // 选中项：独立悬浮的椭圆高亮（胶囊内再浮起一层带投影的椭圆）
+    val tint = if (selected) (if (c.dark) Color(0xFFF6FAFF) else c.accent) else c.textSecondary
+    // 选中项：独立悬浮的椭圆玻璃高亮（胶囊内再浮起一层带光晕的椭圆）
     val pill = RoundedCornerShape(percent = 50)
     Box(
         modifier
@@ -675,13 +830,22 @@ private fun NavButton(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                c.accent.copy(alpha = 0.36f),
-                                c.accent2.copy(alpha = 0.24f)
+                                c.accent.copy(alpha = if (c.dark) 0.44f else 0.40f),
+                                c.accent2.copy(alpha = if (c.dark) 0.26f else 0.24f)
                             )
                         ),
                         pill
                     )
-                    .border(1.dp, c.accent.copy(alpha = 0.55f), pill)
+                    .border(
+                        1.1.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (c.dark) 0.72f else 0.95f),
+                                c.accent.copy(alpha = if (c.dark) 0.50f else 0.45f)
+                            )
+                        ),
+                        pill
+                    )
                 else Modifier
             )
             .clickable(onClick = onClick),
@@ -698,6 +862,7 @@ private fun NavButton(
                             .defaultMinSize(minWidth = 15.dp, minHeight = 15.dp)
                             .clip(CircleShape)
                             .background(c.danger)
+                            .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape)
                             .padding(horizontal = 3.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -916,15 +1081,14 @@ fun BannerHost(message: String?, onExpire: (String) -> Unit) {
         onExpire(message)
     }
     Box(Modifier.fillMaxSize().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
-        Surface(
-            color = c.bannerBg,
-            contentColor = Color.White,
-            shape = RoundedCornerShape(18.dp),
-            shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, c.glassBorderTop.copy(alpha = 0.35f)),
-            modifier = Modifier.padding(horizontal = 24.dp)
+        Box(
+            Modifier
+                .padding(horizontal = 24.dp)
+                .glass(c, RoundedCornerShape(18.dp), strong = true)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text(message, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 14.sp)
+            Text(message, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

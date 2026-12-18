@@ -64,7 +64,7 @@ fun ProjectsPage(
     ) {
         item(key = "header") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("项目", color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                PageTitle("项目")
                 Spacer(Modifier.weight(1f))
                 ThemeToggleButton(dark = dark, onClick = onToggleTheme)
                 Spacer(Modifier.width(8.dp))
@@ -218,7 +218,7 @@ private fun ProjectCard(
             if (ps.unconfirmedCount > 0) TagChip("未确认 ${ps.unconfirmedCount}", c.danger)
         }
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MiniStat("今日", TimeFmt.human(ps.todaySec), Modifier.weight(1f))
             MiniStat("本周", TimeFmt.human(ps.weekSec), Modifier.weight(1f))
             MiniStat("累计", TimeFmt.human(ps.totalSec), Modifier.weight(1f))
@@ -235,9 +235,13 @@ private fun ProjectCard(
 @Composable
 private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
-    Column(modifier) {
+    Column(
+        modifier
+            .glassInset(c, RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
         Text(label, color = c.textSecondary, fontSize = 11.sp)
-        Text(value, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(value, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
