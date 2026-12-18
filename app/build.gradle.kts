@@ -15,8 +15,8 @@ android {
         applicationId = "com.timetracker.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.1.2"
+        versionCode = 6
+        versionName = "1.1.4"
     }
 
     buildTypes {

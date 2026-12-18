@@ -2,7 +2,7 @@
 
 一款**完全离线**的 Android 时间记录应用，使用 Kotlin + Jetpack Compose 原生开发。支持「正计时」与「倒计时」两种模式，按项目统计今日 / 本周 / 本月 / 累计时长，并通过 CSV 与 Windows 端「时间追踪」交换数据。
 
-> 当前版本：v1.1.2（versionCode 4）
+> 当前版本：v1.1.4（versionCode 6）
 
 ## 功能
 

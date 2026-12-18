@@ -41,7 +41,10 @@ data class AppColors(
 val DarkAppColors = AppColors(
     dark = true,
     bg = Color(0xFF070B18),
-    bgGradient = listOf(Color(0xFF070B18), Color(0xFF0D1530), Color(0xFF170F2E)),
+    bgGradient = listOf(
+        Color(0xFF070B18), Color(0xFF0A1021), Color(0xFF0D152B),
+        Color(0xFF10152F), Color(0xFF170F2E)
+    ),
     surface = Color(0xFF141C31),
     card = Color(0x26FFFFFF),
     cardBorder = Color(0x33FFFFFF),
@@ -75,7 +78,10 @@ val DarkAppColors = AppColors(
 val LightAppColors = AppColors(
     dark = false,
     bg = Color(0xFFEEF3FF),
-    bgGradient = listOf(Color(0xFFE7EEFF), Color(0xFFF4F0FF), Color(0xFFE6F7FF)),
+    bgGradient = listOf(
+        Color(0xFFE7EEFF), Color(0xFFEBF0FF), Color(0xFFEFF1FF),
+        Color(0xFFF3F1FF), Color(0xFFEEF4FF), Color(0xFFE6F7FF)
+    ),
     surface = Color(0xFFF7FAFF),
     card = Color(0xBFFFFFFF),
     cardBorder = Color(0x33122044),
@@ -90,13 +96,13 @@ val LightAppColors = AppColors(
     success = Color(0xFF0E9F6E),
     track = Color(0x1F14213D),
     glassTop = Color(0xC7FFFFFF),
-    glassBottom = Color(0x8CFFFFFF),
+    glassBottom = Color(0xB3FFFFFF),
     glassBorderTop = Color(0xFFFFFFFF),
     glassBorderBottom = Color(0x59FFFFFF),
     glassStrongTop = Color(0xF5FFFFFF),
     glassStrongBottom = Color(0xE6F4F8FF),
     ringFillTop = Color(0xB8FFFFFF),
-    ringFillBottom = Color(0x59FFFFFF),
+    ringFillBottom = Color(0x8CFFFFFF),
     scrim = Color(0x66101828),
     orb1 = Color(0xFF7C9BFF),
     orb2 = Color(0xFFC4A5FF),

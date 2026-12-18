@@ -2,6 +2,7 @@ package com.timetracker.app.ui.components
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -31,14 +32,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -59,7 +68,29 @@ import kotlinx.coroutines.isActive
 
 // ---------------- 玻璃态基础 ----------------
 
-/** 玻璃面板：柔和阴影 + 半透明渐变填充 + 高光描边 */
+/**
+ * 细颗粒抖动噪点（128×128 随机灰度像素，平铺）。
+ * 8-bit 屏幕渲染大范围低对比渐变时会出现一圈圈色阶，叠加极低透明度的像素级噪点可以把色阶打散成不可见的颗粒。
+ */
+private const val GRAIN_TILE = 128
+
+private val grainPixels: IntArray by lazy {
+    val rnd = java.util.Random(20261218L)
+    IntArray(GRAIN_TILE * GRAIN_TILE) {
+        val v = rnd.nextInt(256)
+        (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+    }
+}
+
+private val grainImage: ImageBitmap by lazy {
+    Bitmap.createBitmap(grainPixels, GRAIN_TILE, GRAIN_TILE, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+private val grainBrush: ShaderBrush by lazy {
+    ShaderBrush(ImageShader(grainImage, TileMode.Repeated, TileMode.Repeated))
+}
+
+/** 玻璃面板：柔和阴影 + 半透明渐变填充 + 颗粒抖动 + 高光描边 */
 fun Modifier.glass(
     c: AppColors,
     shape: Shape = RoundedCornerShape(22.dp),
@@ -78,10 +109,16 @@ fun Modifier.glass(
         )
         .clip(shape)
         .background(Brush.verticalGradient(fill), shape)
+        .drawWithCache {
+            onDrawBehind {
+                // 抖动噪点覆盖在玻璃填充之上、文字内容之下，打散大面积玻璃渐变的色带
+                drawRect(brush = grainBrush, alpha = if (c.dark) 0.030f else 0.028f)
+            }
+        }
         .border(BorderStroke(1.dp, Brush.verticalGradient(border)), shape)
 }
 
-/** 全屏玻璃态背景：渐变底色 + 柔和彩色光晕 */
+/** 全屏玻璃态背景：多段柔和渐变底色 + 平滑光晕 + 抖动噪点 */
 @Composable
 fun GlassBackground(modifier: Modifier = Modifier) {
     val c = LocalAppColors.current
@@ -93,10 +130,17 @@ fun GlassBackground(modifier: Modifier = Modifier) {
                 end = Offset(size.width, size.height)
             )
         )
+        // 光晕：用 13 个色标拟合影高斯衰减，边缘斜率平滑趋零，避免 3 色标径向渐变的明显环带
         fun orb(cx: Float, cy: Float, r: Float, color: Color, alpha: Float) {
+            val stops = 12
+            val colors = List(stops + 1) { i ->
+                val t = i / stops.toFloat()
+                val f = 1f - t
+                color.copy(alpha = (alpha * f * f * (0.55f + 0.45f * f)).coerceIn(0f, 1f))
+            }
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = alpha), color.copy(alpha = alpha * 0.45f), Color.Transparent),
+                    colors = colors,
                     center = Offset(cx, cy),
                     radius = r
                 ),
@@ -118,6 +162,8 @@ fun GlassBackground(modifier: Modifier = Modifier) {
             orb(w * 0.92f, h * 0.90f, m * 0.68f, c.orb3, 0.48f)
             orb(w * 0.00f, h * 0.86f, m * 0.52f, c.orb2, 0.32f)
         }
+        // 全屏细颗粒抖动，打散背景线性渐变 + 光晕叠加后肉眼可见的色阶条带
+        drawRect(brush = grainBrush, alpha = if (c.dark) 0.034f else 0.028f)
     }
 }
 
@@ -549,11 +595,11 @@ fun FloatingNav(
         NavItem(Icons.Outlined.BarChart, "统计"),
         NavItem(Icons.Outlined.Settings, "设置")
     )
-    val shape = RoundedCornerShape(36.dp)
+    val shape = RoundedCornerShape(percent = 50)
     Box(modifier.glass(c, shape, strong = true)) {
         if (landscape) {
             Column(
-                Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                Modifier.padding(horizontal = 7.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -562,13 +608,13 @@ fun FloatingNav(
                         item = item, selected = tab == i, landscape = true,
                         badge = if (i == 1) pendingCount else 0,
                         onClick = { onSelect(i) },
-                        modifier = Modifier.size(56.dp)
+                        modifier = Modifier.size(54.dp)
                     )
                 }
             }
         } else {
             Row(
-                Modifier.height(66.dp).padding(horizontal = 8.dp),
+                Modifier.height(66.dp).padding(horizontal = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEachIndexed { i, item ->
@@ -595,19 +641,47 @@ private fun NavButton(
 ) {
     val c = LocalAppColors.current
     val tint = if (selected) c.accent else c.textSecondary
-    val pill = RoundedCornerShape(26.dp)
+    // 选中项：独立悬浮的椭圆高亮（胶囊内再浮起一层带投影的椭圆）
+    val pill = RoundedCornerShape(percent = 50)
     Box(
         modifier
+            .then(
+                // 选中项外缘的柔和光晕：不用系统 shadow()，避免半透明填充下透出矩形阴影层导致色块错位
+                if (selected) Modifier.drawBehind {
+                    val r0 = size.minDimension / 2f
+                    val outer = r0 + 6.dp.toPx()
+                    val edge = r0 / outer
+                    scale(scaleX = size.width / size.height, scaleY = 1f, pivot = center) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0f to Color.Transparent,
+                                    (edge * 0.88f) to Color.Transparent,
+                                    (edge * 0.98f) to c.accent.copy(alpha = 0.24f),
+                                    1f to Color.Transparent
+                                ),
+                                center = center,
+                                radius = outer
+                            ),
+                            radius = outer,
+                            center = center
+                        )
+                    }
+                } else Modifier
+            )
             .clip(pill)
             .then(
                 if (selected) Modifier
                     .background(
                         Brush.verticalGradient(
-                            listOf(c.accent.copy(alpha = 0.30f), c.accent2.copy(alpha = 0.20f))
+                            listOf(
+                                c.accent.copy(alpha = 0.36f),
+                                c.accent2.copy(alpha = 0.24f)
+                            )
                         ),
                         pill
                     )
-                    .border(1.dp, c.accent.copy(alpha = 0.45f), pill)
+                    .border(1.dp, c.accent.copy(alpha = 0.55f), pill)
                 else Modifier
             )
             .clickable(onClick = onClick),

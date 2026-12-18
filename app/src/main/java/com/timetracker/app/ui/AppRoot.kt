@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -100,6 +100,8 @@ fun AppRoot(vm: AppViewModel) {
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                 ) {
                     val landscape = maxWidth > maxHeight
+                    // 竖屏悬浮导航：更窄的椭圆胶囊，宽度约为屏宽 68%（250–320dp），不贴左右边缘
+                    val portraitNavWidth = (maxWidth * 0.68f).coerceIn(250.dp, 320.dp)
                     val pendingCount = remember(st.records) {
                         st.records.count { it.status == RecordStatus.UNCONFIRMED }
                     }
@@ -110,7 +112,7 @@ fun AppRoot(vm: AppViewModel) {
                             .fillMaxSize()
                             .then(
                                 if (landscape) Modifier.padding(start = 86.dp)
-                                else Modifier.padding(bottom = 84.dp)
+                                else Modifier.padding(bottom = 116.dp)
                             )
                     ) {
                         when (st.tab) {
@@ -137,9 +139,8 @@ fun AppRoot(vm: AppViewModel) {
                             onSelect = vm::selectTab,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = 12.dp, start = 20.dp, end = 20.dp)
-                                .widthIn(max = 480.dp)
-                                .fillMaxWidth()
+                                .padding(bottom = 26.dp)
+                                .width(portraitNavWidth)
                         )
                     }
 
