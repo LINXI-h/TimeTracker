@@ -1,5 +1,7 @@
 # 时间追踪（TimeTracker）
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 一款**完全离线**的 Android 时间记录应用，使用 Kotlin + Jetpack Compose 原生开发。支持「正计时」与「倒计时」两种模式，按项目统计今日 / 本周 / 本月 / 累计时长，并通过 CSV 与 Windows 端「时间追踪」交换数据。
 
 > 当前版本：v1.2.0（versionCode 7）
@@ -136,4 +138,6 @@ TimeTracker/
 
 ## 开源协议
 
-本项目采用 [MIT License](LICENSE) 开源，版权所有 (c) 2026 LINXI-h。
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 授权（source-available，非 OSI 开源协议），版权所有 (c) 2026 LINXI-h。
+
+MITNC-1.0 在 MIT 式宽松条款的基础上增加「No Claude」排除条款：除 Anthropic, PBC 及其关联方、代表其行事的人员，以及其运营的爬虫、模型与产品（含 Claude、Claude Code、ClaudeBot 等）外，任何人都可以自由使用、复制、修改、合并、发布、分发、再许可和销售本项目；Anthropic 及其关联方不获授任何权利。完整条款以 [LICENSE](LICENSE) 为准。
